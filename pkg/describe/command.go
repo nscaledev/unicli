@@ -19,6 +19,7 @@ package describe
 import (
 	"github.com/spf13/cobra"
 
+	"github.com/nscaledev/unicli/pkg/describe/allocation"
 	"github.com/nscaledev/unicli/pkg/describe/clustermanager"
 	"github.com/nscaledev/unicli/pkg/describe/computeinstance"
 	"github.com/nscaledev/unicli/pkg/describe/kubernetescluster"
@@ -35,6 +36,7 @@ func Command(factory *factory.Factory) *cobra.Command {
 	}
 
 	cmd.AddCommand(
+		allocation.Command(factory),
 		clustermanager.Command(factory),
 		computeinstance.Command(factory),
 		kubernetescluster.Command(factory),
