@@ -22,11 +22,14 @@ import (
 	"slices"
 
 	"github.com/nscaledev/unicli/pkg/errors"
+	computev1 "github.com/unikorn-cloud/compute/pkg/apis/unikorn/v1alpha1"
 	"github.com/unikorn-cloud/core/pkg/constants"
 	identityv1 "github.com/unikorn-cloud/identity/pkg/apis/unikorn/v1alpha1"
 	kubernetesv1 "github.com/unikorn-cloud/kubernetes/pkg/apis/unikorn/v1alpha1"
 	regionv1 "github.com/unikorn-cloud/region/pkg/apis/unikorn/v1alpha1"
+	regionconstants "github.com/unikorn-cloud/region/pkg/constants"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/selection"
 
@@ -313,6 +316,69 @@ func CreateVirtualKubernetesClusterNameMap(ctx context.Context, cli client.Clien
 	}
 
 	return clusterNames, nil
+}
+
+// ResourceInfo holds metadata about a resource looked up by its ID.
+type ResourceInfo struct {
+	DisplayName    string
+	OrganizationID string
+	ProjectID      string
+	RegionID       string
+}
+
+// LookupResourceInfo looks up a resource by its ID across all namespaces using the
+// appropriate resource type determined by the kind string (e.g.
+// "kubernetesclusters.kubernetes.unikorn-cloud.org"). Returns the resource's display
+// name, organization, project, and region from its labels.
+func LookupResourceInfo(ctx context.Context, cli client.Client, kind, resourceID string) ResourceInfo {
+	if resourceID == "" {
+		return ResourceInfo{}
+	}
+
+	// Map the allocation kind string to a concrete resource object to look up.
+	var resource client.Object
+
+	switch kind {
+	case "computeinstances.compute.unikorn-cloud.org":
+		resource = &computev1.ComputeInstance{}
+	case "computeclusters.compute.unikorn-cloud.org":
+		resource = &computev1.ComputeCluster{}
+	case "kubernetesclusters.kubernetes.unikorn-cloud.org":
+		resource = &kubernetesv1.KubernetesCluster{}
+	case "virtualkubernetesclusters.kubernetes.unikorn-cloud.org":
+		resource = &kubernetesv1.VirtualKubernetesCluster{}
+	case "clustermanagers.kubernetes.unikorn-cloud.org":
+		resource = &kubernetesv1.ClusterManager{}
+	case "networks.region.unikorn-cloud.org":
+		resource = &regionv1.Network{}
+	default:
+		return ResourceInfo{}
+	}
+
+	// Search all namespaces for the resource by its metadata.name.
+	namespaces := &corev1.NamespaceList{}
+	if err := cli.List(ctx, namespaces); err != nil {
+		return ResourceInfo{}
+	}
+
+	for _, ns := range namespaces.Items {
+		obj := resource.DeepCopyObject().(client.Object)
+
+		if err := cli.Get(ctx, client.ObjectKey{Namespace: ns.Name, Name: resourceID}, obj); err != nil {
+			continue
+		}
+
+		lbls := obj.GetLabels()
+
+		return ResourceInfo{
+			DisplayName:    lbls[constants.NameLabel],
+			OrganizationID: lbls[constants.OrganizationLabel],
+			ProjectID:      lbls[constants.ProjectLabel],
+			RegionID:       lbls[regionconstants.RegionLabel],
+		}
+	}
+
+	return ResourceInfo{}
 }
 
 // CreateClusterManagerNameMap creates a map of cluster manager IDs to their display names
